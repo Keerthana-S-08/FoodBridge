@@ -78,9 +78,9 @@ def current_user():
 
 def unread_notification_count(user_id):
     return get_db().execute(
-        "SELECT COUNT(*) FROM notifications WHERE user_id=? AND is_read=0",
+        "SELECT COUNT(*) AS c FROM notifications WHERE user_id=? AND is_read=0",
         (user_id,)
-    ).fetchone()[0]
+    ).fetchone()["c"]
 
 @app.context_processor
 def inject_user():
@@ -105,16 +105,17 @@ def login_required(role=None):
 def notify(user_id, message):
     created_at = _format_utc(_utc_now())
     cur = get_db().execute(
-        "INSERT INTO notifications(user_id,notification_message,created_at) VALUES(?,?,?)",
+        "INSERT INTO notifications(user_id,notification_message,created_at) VALUES(?,?,?) RETURNING notification_id",
         (user_id, message, created_at)
     )
+    notification_id = cur.fetchone()["notification_id"]
     pending = getattr(g, "_pending_notifications", None)
     if pending is None:
         pending = []
         g._pending_notifications = pending
     pending.append({
         "user_id": int(user_id),
-        "notification_id": cur.lastrowid,
+        "notification_id": notification_id,
         "notification_message": message,
         "is_read": 0,
         "created_at": created_at,
@@ -187,7 +188,6 @@ def geocode_address():
     if len(address) < 5:
         return jsonify({"success": False, "message": "Please enter a more complete address."}), 400
 
-    # Nominatim public service: one user-initiated lookup, with an identifying User-Agent.
     query = urllib.parse.urlencode({
         "q": address + ", India",
         "format": "jsonv2",
@@ -262,10 +262,10 @@ def register():
             return redirect(url_for("register"))
         try:
             cur = db.execute(
-                "INSERT INTO users(name,email,phone,password_hash,role) VALUES(?,?,?,?,?)",
+                "INSERT INTO users(name,email,phone,password_hash,role) VALUES(?,?,?,?,?) RETURNING user_id",
                 (name, email, phone, generate_password_hash(password), role)
             )
-            uid = cur.lastrowid
+            uid = cur.fetchone()["user_id"]
             if role == "donor":
                 db.execute("""
                     INSERT INTO donor_profiles(user_id,address,area,latitude,longitude)
@@ -324,8 +324,6 @@ def forgot_password():
             flash("Please enter a valid registered email address.", "danger")
             return render_template("forgot_password.html", mail_ready=mail_configured()), 400
 
-        # Check SMTP configuration before looking up the email so we never pretend
-        # an email was sent and never reveal whether an account exists.
         if not mail_configured():
             flash(
                 "Password reset email delivery is not configured yet. Please set the "
@@ -355,7 +353,6 @@ def forgot_password():
             try:
                 from markupsafe import escape as html_escape
                 safe_name = html_escape(user["name"])
-                db.execute("BEGIN IMMEDIATE")
                 db.execute(
                     "UPDATE password_reset_tokens SET used_at=? WHERE user_id=? AND used_at IS NULL",
                     (now_str, user["user_id"])
@@ -424,7 +421,6 @@ def reset_password(token):
         db = get_db()
         now_str = _format_utc(_utc_now())
         try:
-            db.execute("BEGIN IMMEDIATE")
             current_row, current_error = get_reset_token_record(token)
             if not current_row:
                 db.rollback()
@@ -535,13 +531,14 @@ def new_donation():
             flash("You must read and agree to the Food Safety Declaration before submitting a donation.", "danger")
             return redirect(url_for("new_donation"))
         accepted_at = _format_utc(_utc_now())
-        db.execute("""
+        cur = db.execute("""
             INSERT INTO donations
             (donor_id,food_name,food_category,food_type,description,available_quantity,quantity_unit,
              donation_date,preparation_datetime,preferred_collection_time,collection_deadline,
              address,area,latitude,longitude,storage_information,additional_instructions,
              donor_declaration,donor_declaration_accepted_at)
             VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?)
+            RETURNING donation_id
         """, (session["user_id"], request.form.get("food_name"), request.form.get("food_category"),
               request.form.get("food_type"), request.form.get("description"), qty,
               request.form.get("quantity_unit"), request.form.get("donation_date"),
@@ -550,8 +547,8 @@ def new_donation():
               request.form.get("area"), request.form.get("latitude") or None,
               request.form.get("longitude") or None, request.form.get("storage_information"),
               request.form.get("additional_instructions"), accepted_at))
+        donation_id = cur.fetchone()["donation_id"]
         db.commit()
-        donation_id = db.execute("SELECT last_insert_rowid()").fetchone()[0]
         flash("Donation published. Here are suitable NGO recommendations.", "success")
         return redirect(url_for("donation_recommendations", donation_id=donation_id))
     return render_template("donation_form.html")
@@ -620,7 +617,6 @@ def donor_request_donation(donation_id, ngo_id):
         return redirect(url_for("donation_recommendations", donation_id=donation_id))
 
     try:
-        db.execute("BEGIN IMMEDIATE")
         existing = db.execute(
             "SELECT request_id FROM food_requests WHERE donation_id=? AND ngo_id=?",
             (donation_id, ngo_id)
@@ -658,7 +654,6 @@ def request_donation(donation_id):
         flash("Your NGO must be verified by an administrator before requesting food.", "warning")
         return redirect(url_for("ngo_dashboard"))
     qty = request.form.get("requested_quantity", type=int)
-    db.execute("BEGIN IMMEDIATE")
     donation = db.execute("SELECT * FROM donations WHERE donation_id=?", (donation_id,)).fetchone()
     if not donation or donation["donation_status"] != "Available" or not qty or qty < 1:
         db.rollback()
@@ -695,7 +690,6 @@ def update_request(request_id, action):
         abort(404)
     db = get_db()
     profile = db.execute("SELECT * FROM ngo_profiles WHERE user_id=?", (session["user_id"],)).fetchone()
-    db.execute("BEGIN IMMEDIATE")
     row = db.execute("""
         SELECT r.*,d.available_quantity,d.donation_id,d.donor_id,d.food_name
         FROM food_requests r JOIN donations d ON d.donation_id=r.donation_id
@@ -759,13 +753,13 @@ def update_request(request_id, action):
 def admin_dashboard():
     db = get_db()
     counts = {
-        "donors": db.execute("SELECT COUNT(*) FROM users WHERE role='donor'").fetchone()[0],
-        "ngos": db.execute("SELECT COUNT(*) FROM ngo_profiles").fetchone()[0],
-        "pending_ngos": db.execute("SELECT COUNT(*) FROM ngo_profiles WHERE verification_status='pending'").fetchone()[0],
-        "donations": db.execute("SELECT COUNT(*) FROM donations").fetchone()[0],
-        "available": db.execute("SELECT COUNT(*) FROM donations WHERE donation_status='Available'").fetchone()[0],
-        "requests": db.execute("SELECT COUNT(*) FROM food_requests").fetchone()[0],
-        "completed": db.execute("SELECT COUNT(*) FROM food_requests WHERE request_status='Completed'").fetchone()[0]
+        "donors": db.execute("SELECT COUNT(*) AS c FROM users WHERE role='donor'").fetchone()["c"],
+        "ngos": db.execute("SELECT COUNT(*) AS c FROM ngo_profiles").fetchone()["c"],
+        "pending_ngos": db.execute("SELECT COUNT(*) AS c FROM ngo_profiles WHERE verification_status='pending'").fetchone()["c"],
+        "donations": db.execute("SELECT COUNT(*) AS c FROM donations").fetchone()["c"],
+        "available": db.execute("SELECT COUNT(*) AS c FROM donations WHERE donation_status='Available'").fetchone()["c"],
+        "requests": db.execute("SELECT COUNT(*) AS c FROM food_requests").fetchone()["c"],
+        "completed": db.execute("SELECT COUNT(*) AS c FROM food_requests WHERE request_status='Completed'").fetchone()["c"]
     }
     ngos = db.execute("""
         SELECT n.*,u.name,u.email FROM ngo_profiles n JOIN users u ON u.user_id=n.user_id
