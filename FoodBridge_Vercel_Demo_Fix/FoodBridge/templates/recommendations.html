@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}AI NGO recommendations | FoodBridge{% endblock %}
+{% block content %}
+<main class="page-wrap"><div class="page-title"><div><h1>Recommended NGOs</h1><p>Suitable organisations for <strong>{{ donation.food_name }}</strong> · {{ donation.available_quantity }} {{ donation.quantity_unit }}</p></div><a class="btn btn-outline" href="{{ url_for('donor_dashboard') }}">← My donations</a></div>
+<div class="notice">Recommendations use food-profile text similarity (TF-IDF and cosine similarity), food-type compatibility, approximate straight-line distance and availability. The score is a ranking aid, not a guarantee.</div>
+{% if matches %}<div class="card-grid two">{% for item in matches %}<article class="info-card">
+<div class="match-head"><span class="pill green">AI match {{ item.score }}%</span><span class="muted">{{ item.distance ~ ' km away' if item.distance is not none else 'Distance unavailable' }}</span></div>
+<h2>{{ item.ngo.ngo_name }}</h2><p>{{ item.ngo.description }}</p><p class="muted">Area: {{ item.ngo.area or 'Not specified' }} · Beneficiaries: {{ item.ngo.beneficiary_count }}</p><p class="muted">Food preference: {{ item.ngo.food_preferences }} · Receiving: {{ item.ngo.receiving_start_time }}–{{ item.ngo.receiving_end_time }}</p>
+<p class="muted">Text compatibility: {{ item.similarity }}%</p>
+<form method="post" action="{{ url_for('donor_request_donation', donation_id=donation.donation_id, ngo_id=item.ngo.ngo_id) }}" class="inline-form"><input type="hidden" name="requested_quantity" value="{{ donation.available_quantity }}"><button class="btn btn-small">Send request for full quantity</button></form>
+</article>{% endfor %}</div>{% else %}<div class="empty panel">No verified, available NGO matches this food type yet. You can review NGO availability later.</div>{% endif %}
+</main>
+{% endblock %}

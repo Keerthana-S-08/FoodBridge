@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}New donation | FoodBridge{% endblock %}
+{% block content %}
+<main class="page-wrap"><div class="page-title"><div><h1>New food donation</h1><p>Share details so a suitable NGO can collect your surplus food.</p></div><a class="btn btn-outline" href="{{ url_for('donor_dashboard') }}">← Back</a></div>
+<section class="panel"><form method="post" class="fb-validate-form"><p class="required-legend"><span class="req-star" aria-hidden="true">*</span> Indicates required field</p><div class="form-grid">
+<label><span class="label-text">Food name <span class="req-star" aria-hidden="true">*</span></span><input name="food_name" required placeholder="e.g. Vegetable pulao"></label>
+<label><span class="label-text">Food category <span class="req-star" aria-hidden="true">*</span></span><select name="food_category"><option>Meals</option><option>Breakfast</option><option>Fruits</option><option>Snacks</option><option>Packaged food</option><option>Other</option></select></label>
+<label><span class="label-text">Food type <span class="req-star" aria-hidden="true">*</span></span><select name="food_type"><option>Vegetarian</option><option>Non-vegetarian</option></select></label>
+<label><span class="label-text">Available quantity <span class="req-star" aria-hidden="true">*</span></span><input type="number" name="available_quantity" min="1" required></label>
+<label><span class="label-text">Quantity unit <span class="req-star" aria-hidden="true">*</span></span><select name="quantity_unit"><option>packets</option><option>portions</option><option>kg</option><option>boxes</option></select></label>
+<label><span class="label-text">Donation date <span class="req-star" aria-hidden="true">*</span></span><input type="date" name="donation_date" required></label>
+<label><span class="label-text">Preparation date and time <span class="req-star" aria-hidden="true">*</span></span><input type="datetime-local" name="preparation_datetime" required></label>
+<label><span class="label-text">Preferred collection time <span class="req-star" aria-hidden="true">*</span></span><input type="text" name="preferred_collection_time" placeholder="Today, 6:00 PM" required></label>
+<label><span class="label-text">Collection deadline <span class="req-star" aria-hidden="true">*</span></span><input type="datetime-local" name="collection_deadline" required></label>
+<label>Area / locality (optional)<input name="area" placeholder="e.g. Jayanagar"></label>
+<label class="span-two"><span class="label-text">Full address <span class="req-star" aria-hidden="true">*</span></span><input name="address" id="donation-address" autocomplete="street-address" required></label>
+<div class="span-two location-tools" id="donation-location-tools" data-address-input="#donation-address" data-lat-input='input[name="latitude"]' data-lng-input='input[name="longitude"]'>
+  <div class="location-actions">
+    <button type="button" class="btn btn-outline js-geocode-address-btn">Use entered address</button>
+    <button type="button" class="btn btn-outline js-current-location-btn">Use my current location</button>
+  </div>
+  <p class="location-status muted js-geocode-status" role="status" aria-live="polite">Choose either option: enter the pickup address and click “Use entered address”, or allow browser location access to use your current location.</p>
+  <small class="muted">Coordinates help AI match nearby verified NGOs. Please verify the address before publishing.</small>
+</div>
+<label>Latitude (optional)<input type="number" step="any" name="latitude"></label>
+<label>Longitude (optional)<input type="number" step="any" name="longitude"></label>
+<label class="span-two">Storage and handling information (optional)<textarea name="storage_information" placeholder="e.g. kept covered in food-safe containers"></textarea></label>
+<label class="span-two">Description / additional instructions (optional)<textarea name="description"></textarea></label>
+<label class="span-two">Additional instructions (optional)<textarea name="additional_instructions"></textarea></label>
+<div class="span-two safety-declaration" id="food-safety-declaration">
+  <strong>Food Safety Declaration <span class="req-star" aria-hidden="true">*</span></strong>
+  <ol class="declaration-list">
+    <li>I confirm that the donated food is fresh and safe for consumption.</li>
+    <li>I confirm that the food was prepared and handled hygienically.</li>
+    <li>I confirm that the food was stored under appropriate conditions.</li>
+    <li>I confirm that the food is free from visible spoilage or contamination.</li>
+    <li>I confirm that the food information provided is accurate.</li>
+  </ol>
+  <label class="check-label declaration-check">
+    <input type="checkbox" name="donor_declaration" id="donor_declaration" value="yes" required>
+    <span>I agree to the Food Safety Declaration. <span class="req-star" aria-hidden="true">*</span></span>
+  </label>
+  <p class="declaration-error hidden" id="declaration-error" role="alert">Please agree to the Food Safety Declaration before submitting your donation.</p>
+</div>
+</div><button class="btn">Publish donation →</button></form></section></main>
+{% endblock %}
