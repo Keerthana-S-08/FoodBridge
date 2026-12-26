@@ -25,13 +25,14 @@ def seed_demo_data(db):
     donor = db.execute("SELECT user_id FROM users WHERE email=?", ("donor@foodbridge.demo",)).fetchone()
     if not donor:
         cur = db.execute(
-            "INSERT INTO users(name,email,phone,password_hash,role) VALUES(?,?,?,?,?)",
+            "INSERT INTO users(name,email,phone,password_hash,role) VALUES(?,?,?,?,?) RETURNING user_id",
             ("Demo Donor", "donor@foodbridge.demo", "9000000001",
              generate_password_hash("Donor@123"), "donor")
         )
+        donor_uid = cur.fetchone()["user_id"]
         db.execute(
             "INSERT INTO donor_profiles(user_id,address,area,latitude,longitude) VALUES(?,?,?,?,?)",
-            (cur.lastrowid, "Jayanagar, Bengaluru", "Jayanagar", 12.9250, 77.5838)
+            (donor_uid, "Jayanagar, Bengaluru", "Jayanagar", 12.9250, 77.5838)
         )
 
     for item in DEMO_NGOS:
@@ -41,16 +42,17 @@ def seed_demo_data(db):
         if exists:
             continue
         cur = db.execute(
-            "INSERT INTO users(name,email,phone,password_hash,role) VALUES(?,?,?,?,?)",
+            "INSERT INTO users(name,email,phone,password_hash,role) VALUES(?,?,?,?,?) RETURNING user_id",
             (name, email, "9000000010", generate_password_hash("Ngo@123"), "ngo")
         )
+        ngo_uid = cur.fetchone()["user_id"]
         db.execute("""
             INSERT INTO ngo_profiles
             (user_id,ngo_name,description,address,area,latitude,longitude,beneficiary_count,
              accepted_food_types,food_preferences,receiving_start_time,receiving_end_time,
              verification_status)
             VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
-        """, (cur.lastrowid, name, prefs, area + ", Bengaluru", area, lat, lon,
+        """, (ngo_uid, name, prefs, area + ", Bengaluru", area, lat, lon,
               beneficiaries, accepted, prefs, start, end, "verified"))
 
     count = db.execute("SELECT COUNT(*) AS n FROM donations").fetchone()["n"]
