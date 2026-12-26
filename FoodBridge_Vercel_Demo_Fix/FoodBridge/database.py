@@ -1,14 +1,13 @@
 import os
-import sqlite3
-from flask import g, current_app
+import psycopg2
+from psycopg2.extras import RealDictCursor
+from flask import g
 
 SCHEMA = """
-PRAGMA foreign_keys = ON;
-
 CREATE TABLE IF NOT EXISTS users (
-    user_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id SERIAL PRIMARY KEY,
     name TEXT NOT NULL,
-    email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    email TEXT NOT NULL UNIQUE,
     phone TEXT,
     password_hash TEXT NOT NULL,
     role TEXT NOT NULL CHECK(role IN ('donor','ngo','admin')),
@@ -17,23 +16,23 @@ CREATE TABLE IF NOT EXISTS users (
 );
 
 CREATE TABLE IF NOT EXISTS donor_profiles (
-    donor_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    donor_id SERIAL PRIMARY KEY,
     user_id INTEGER NOT NULL UNIQUE REFERENCES users(user_id) ON DELETE CASCADE,
     address TEXT,
     area TEXT,
-    latitude REAL,
-    longitude REAL
+    latitude DOUBLE PRECISION,
+    longitude DOUBLE PRECISION
 );
 
 CREATE TABLE IF NOT EXISTS ngo_profiles (
-    ngo_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ngo_id SERIAL PRIMARY KEY,
     user_id INTEGER NOT NULL UNIQUE REFERENCES users(user_id) ON DELETE CASCADE,
     ngo_name TEXT NOT NULL,
     description TEXT DEFAULT '',
     address TEXT,
     area TEXT,
-    latitude REAL,
-    longitude REAL,
+    latitude DOUBLE PRECISION,
+    longitude DOUBLE PRECISION,
     beneficiary_count INTEGER DEFAULT 0,
     accepted_food_types TEXT DEFAULT 'Vegetarian',
     food_preferences TEXT DEFAULT '',
@@ -45,7 +44,7 @@ CREATE TABLE IF NOT EXISTS ngo_profiles (
 );
 
 CREATE TABLE IF NOT EXISTS donations (
-    donation_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    donation_id SERIAL PRIMARY KEY,
     donor_id INTEGER NOT NULL REFERENCES users(user_id),
     food_name TEXT NOT NULL,
     food_category TEXT NOT NULL,
@@ -59,8 +58,8 @@ CREATE TABLE IF NOT EXISTS donations (
     collection_deadline TEXT,
     address TEXT,
     area TEXT,
-    latitude REAL,
-    longitude REAL,
+    latitude DOUBLE PRECISION,
+    longitude DOUBLE PRECISION,
     storage_information TEXT,
     additional_instructions TEXT,
     donor_declaration INTEGER NOT NULL DEFAULT 0,
@@ -70,7 +69,7 @@ CREATE TABLE IF NOT EXISTS donations (
 );
 
 CREATE TABLE IF NOT EXISTS food_requests (
-    request_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    request_id SERIAL PRIMARY KEY,
     donation_id INTEGER NOT NULL REFERENCES donations(donation_id),
     ngo_id INTEGER NOT NULL REFERENCES ngo_profiles(ngo_id),
     requested_quantity INTEGER NOT NULL CHECK(requested_quantity > 0),
@@ -83,7 +82,7 @@ CREATE TABLE IF NOT EXISTS food_requests (
 );
 
 CREATE TABLE IF NOT EXISTS notifications (
-    notification_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    notification_id SERIAL PRIMARY KEY,
     user_id INTEGER NOT NULL REFERENCES users(user_id),
     notification_message TEXT NOT NULL,
     is_read INTEGER NOT NULL DEFAULT 0,
@@ -91,7 +90,7 @@ CREATE TABLE IF NOT EXISTS notifications (
 );
 
 CREATE TABLE IF NOT EXISTS donation_status_history (
-    history_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    history_id SERIAL PRIMARY KEY,
     donation_id INTEGER NOT NULL REFERENCES donations(donation_id),
     request_id INTEGER REFERENCES food_requests(request_id),
     previous_status TEXT,
@@ -101,7 +100,7 @@ CREATE TABLE IF NOT EXISTS donation_status_history (
 );
 
 CREATE TABLE IF NOT EXISTS password_reset_tokens (
-    token_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    token_id SERIAL PRIMARY KEY,
     user_id INTEGER NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
     token_hash TEXT NOT NULL UNIQUE,
     expires_at TEXT NOT NULL,
@@ -110,25 +109,62 @@ CREATE TABLE IF NOT EXISTS password_reset_tokens (
 );
 """
 
+
+class PostgresDB:
+    """Thin wrapper around psycopg2 so existing SQLite-style db.execute() calls keep working."""
+    def __init__(self, conn):
+        self.conn = conn
+
+    def execute(self, query, params=None):
+        # Convert SQLite '?' placeholders to Postgres '%s'
+        pg_query = query.replace("?", "%s")
+        cur = self.conn.cursor(cursor_factory=RealDictCursor)
+        cur.execute(pg_query, params or ())
+        return cur
+
+    def executescript(self, script):
+        cur = self.conn.cursor()
+        cur.execute(script)
+        cur.close()
+
+    def commit(self):
+        self.conn.commit()
+
+    def rollback(self):
+        self.conn.rollback()
+
+    def close(self):
+        self.conn.close()
+
+
 def get_db():
     if "db" not in g:
-        db_path = current_app.config["DATABASE"]
-        os.makedirs(os.path.dirname(db_path), exist_ok=True)
-        g.db = sqlite3.connect(db_path, timeout=15)
-        g.db.row_factory = sqlite3.Row
-        g.db.execute("PRAGMA foreign_keys = ON")
-        g.db.execute("PRAGMA busy_timeout = 15000")
+        database_url = os.environ.get("DATABASE_URL")
+        if not database_url:
+            raise RuntimeError("DATABASE_URL environment variable is not set.")
+        conn = psycopg2.connect(database_url)
+        g.db = PostgresDB(conn)
     return g.db
+
 
 def close_db(_error=None):
     db = g.pop("db", None)
     if db is not None:
         db.close()
 
+
 def _ensure_column(db, table_name, column_name, definition):
-    columns = {row["name"] for row in db.execute(f"PRAGMA table_info({table_name})").fetchall()}
-    if column_name not in columns:
+    row = db.execute(
+        """
+        SELECT column_name
+        FROM information_schema.columns
+        WHERE table_name = %s AND column_name = %s
+        """,
+        (table_name, column_name),
+    ).fetchone()
+    if not row:
         db.execute(f"ALTER TABLE {table_name} ADD COLUMN {column_name} {definition}")
+
 
 def init_db(app):
     with app.app_context():
